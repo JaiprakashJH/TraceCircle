@@ -1,0 +1,20 @@
+{
+  "board_weight_kg": 0.6,
+  "board_weight_note": "Assumed typical motherboard mass. Replace with a measured weight for accuracy.",
+  "reuse": {
+    "functional_board_share_of_market_price": 0.40,
+    "note": "Indicative resale value of a working used board, expressed as a fraction of its market price."
+  },
+  "metals": [
+    { "metal": "Copper (PCB traces / planes)", "fraction_of_weight": 0.14, "price_usd_per_kg": 9.00, "note": "Indicative scrap composition." },
+    { "metal": "Aluminum (heatsinks / shielding)", "fraction_of_weight": 0.04, "price_usd_per_kg": 2.30, "note": "Indicative scrap composition." },
+    { "metal": "Steel (screws, brackets, slot reinforcements)", "fraction_of_weight": 0.06, "price_usd_per_kg": 0.60, "note": "Indicative scrap composition." },
+    { "metal": "Gold (plating, connector fingers)", "fraction_of_weight": 0.0004, "price_usd_per_kg": 66000.00, "note": "Approx. 40 ppm; indicative." },
+    { "metal": "Silver (solder, plating)", "fraction_of_weight": 0.0012, "price_usd_per_kg": 880.00, "note": "Indicative scrap composition." },
+    { "metal": "Other / trace metals", "fraction_of_weight": 0.005, "price_usd_per_kg": 4.00, "note": "Indicative scrap composition." }
+  ],
+  "processing_cost_usd_per_kg": 1.80,
+  "processing_cost_note": "Indicative collection, transport and recycling processing cost per kg.",
+  "currency": "USD",
+  "disclaimer": "All metal fractions, prices, and the reuse share are provisional assumptions, not measured composition data. Values are indicative estimates only."
+}

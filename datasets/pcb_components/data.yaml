@@ -1,0 +1,19 @@
+path: .
+train: images/train
+val: images/val
+test: images/test
+nc: 13
+names:
+  0: Resistor
+  1: Capacitor
+  2: Electrolytic Capacitor
+  3: IC
+  4: Inductor
+  5: Diode
+  6: LED
+  7: Transistor
+  8: Oscillator
+  9: Connector
+  10: Switch/Button
+  11: Other
+  12: Marker

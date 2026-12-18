@@ -1,0 +1,473 @@
+/* ==========================================================================
+   TraceCircle — Professional Sustainability Tech Design System
+   ========================================================================== */
+
+/* Design tokens */
+:root {
+  --tc-primary: #176B50;
+  --tc-primary-dark: #104C3A;
+  --tc-accent: #38A77A;
+  --tc-mint: #E8F4EE;
+  --tc-bg: #F5F7F5;
+  --tc-card: #FFFFFF;
+  --tc-text: #182824;
+  --tc-text-secondary: #65736D;
+  --tc-border: #E1E8E3;
+  --tc-warning: #D99A35;
+  --tc-error: #C94C4C;
+  --tc-shadow: 0 4px 12px -2px rgba(16, 76, 58, 0.08);
+  --tc-shadow-lg: 0 10px 30px -6px rgba(16, 76, 58, 0.10);
+  --tc-radius: 12px;
+  --tc-transition: 180ms ease;
+}
+
+/* Base layout */
+html, body, [data-testid="stAppViewContainer"] {
+  background-color: var(--tc-bg) !important;
+  color: var(--tc-text) !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
+}
+
+[data-testid="stAppViewContainer"] {
+  background: var(--tc-bg);
+}
+
+.block-container {
+  padding-top: 2rem !important;
+  padding-bottom: 3rem !important;
+  padding-left: 1rem !important;
+  padding-right: 1rem !important;
+  max-width: 1100px !important;
+  margin: 0 auto !important;
+}
+
+/* Hide Streamlit chrome for a cleaner SaaS feel */
+#MainMenu {visibility: hidden;}
+footer {visibility: hidden;}
+header[data-testid="stHeader"] {display: none !important;}
+
+/* --------------------------------------------------------------------------
+   Header / Brand
+   -------------------------------------------------------------------------- */
+.tc-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 8px;
+}
+
+.tc-brand-mark {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--tc-primary), var(--tc-accent));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-weight: 800;
+  font-size: 1.15rem;
+  box-shadow: 0 3px 8px -2px rgba(23, 107, 80, 0.35);
+}
+
+.tc-brand-text {
+  font-size: 1.75rem;
+  font-weight: 800;
+  color: var(--tc-text);
+  letter-spacing: -0.5px;
+}
+
+.tc-brand-sub {
+  color: var(--tc-text-secondary);
+  font-size: 0.92rem;
+  margin-top: 2px;
+  display: block;
+}
+
+.tc-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--tc-mint);
+  color: var(--tc-primary-dark);
+  font-size: 0.78rem;
+  font-weight: 700;
+  border: 1px solid #CDE6D8;
+  margin-left: auto;
+}
+
+.tc-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tc-accent);
+  animation: tc-pulse 2s infinite;
+}
+
+@keyframes tc-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+/* --------------------------------------------------------------------------
+   Introduction / hero
+   -------------------------------------------------------------------------- */
+.tc-intro {
+  background: var(--tc-card);
+  border: 1px solid var(--tc-border);
+  border-radius: var(--tc-radius);
+  padding: 2.5rem 2rem;
+  margin-bottom: 2rem;
+  box-shadow: var(--tc-shadow);
+}
+
+.tc-intro h2 {
+  margin: 0 0 0.6rem 0;
+  color: var(--tc-text);
+  font-size: 1.85rem;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+}
+
+.tc-intro p {
+  color: var(--tc-text-secondary);
+  font-size: 1rem;
+  line-height: 1.6;
+  margin: 0 0 1.5rem 0;
+}
+
+/* --------------------------------------------------------------------------
+   Cards
+   -------------------------------------------------------------------------- */
+.tc-card {
+  background: var(--tc-card);
+  border: 1px solid var(--tc-border);
+  border-radius: var(--tc-radius);
+  padding: 1.25rem;
+  margin-bottom: 1rem;
+  box-shadow: var(--tc-shadow);
+}
+
+.tc-card h3, .tc-card .tc-card-title {
+  margin: 0 0 0.9rem 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--tc-text);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tc-section-label {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.9px;
+  color: var(--tc-text-secondary);
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+}
+
+/* Metric cards */
+.tc-metric {
+  background: var(--tc-card);
+  border: 1px solid var(--tc-border);
+  border-radius: var(--tc-radius);
+  padding: 1.1rem 1rem;
+  box-shadow: var(--tc-shadow);
+  text-align: center;
+}
+
+.tc-metric .tc-metric-label {
+  font-size: 0.78rem;
+  color: var(--tc-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  font-weight: 700;
+  margin-bottom: 0.35rem;
+  display: block;
+}
+
+.tc-metric .tc-metric-value {
+  font-size: 1.55rem;
+  font-weight: 800;
+  color: var(--tc-text);
+  display: block;
+  margin-bottom: 0.15rem;
+}
+
+.tc-metric .tc-metric-sub {
+  font-size: 0.8rem;
+  color: var(--tc-accent);
+  font-weight: 600;
+  display: block;
+}
+
+.tc-metric.positive .tc-metric-value { color: var(--tc-primary); }
+.tc-metric.positive .tc-metric-sub { color: var(--tc-accent); }
+.tc-metric.cost .tc-metric-value { color: var(--tc-warning); }
+.tc-metric.cost .tc-metric-sub { color: var(--tc-warning); }
+
+.tc-divider {
+  height: 1px;
+  background: var(--tc-border);
+  border: none;
+  margin: 1.4rem 0;
+}
+
+/* --------------------------------------------------------------------------
+   Badges / labels
+   -------------------------------------------------------------------------- */
+.tc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.tc-badge--high {
+  background: #E3F2EA;
+  color: var(--tc-primary-dark);
+  border: 1px solid #BFE0CC;
+}
+.tc-badge--moderate {
+  background: #FBF3E2;
+  color: #8A641C;
+  border: 1px solid #F0DDB0;
+}
+.tc-badge--low {
+  background: #FBEDED;
+  color: #9E4545;
+  border: 1px solid #F2CFCF;
+}
+.tc-badge--none {
+  background: #EDEFF0;
+  color: var(--tc-text-secondary);
+  border: 1px solid var(--tc-border);
+}
+
+/* Status chips */
+.tc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--tc-mint);
+  color: var(--tc-primary-dark);
+  border: 1px solid #CDE6D8;
+  margin-right: 6px;
+  margin-bottom: 6px;
+}
+
+/* --------------------------------------------------------------------------
+   Recommendation
+   -------------------------------------------------------------------------- */
+.tc-recommendation {
+  background: linear-gradient(135deg, var(--tc-primary), var(--tc-primary-dark));
+  border-radius: var(--tc-radius);
+  padding: 1.75rem 1.5rem;
+  color: #fff;
+  box-shadow: var(--tc-shadow-lg);
+  margin-bottom: 1.5rem;
+}
+
+.tc-recommendation .tc-section-label {
+  color: #A9D7C4;
+  margin-bottom: 0.6rem;
+}
+
+.tc-recommendation h2 {
+  margin: 0 0 0.5rem 0;
+  font-size: 1.6rem;
+  font-weight: 800;
+}
+
+.tc-recommendation p {
+  color: #D8EAE0;
+  font-size: 1rem;
+  line-height: 1.55;
+  margin: 0;
+}
+
+.tc-verdict-tag {
+  display: inline-block;
+  margin-top: 0.9rem;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(255,255,255,0.14);
+  border: 1px solid rgba(255,255,255,0.35);
+  color: #fff;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+/* --------------------------------------------------------------------------
+   Image / upload
+   -------------------------------------------------------------------------- */
+.tc-upload-zone {
+  border: 2px dashed var(--tc-border);
+  border-radius: var(--tc-radius);
+  padding: 2.5rem 1.5rem;
+  text-align: center;
+  background: var(--tc-card);
+  transition: border-color var(--tc-transition), background var(--tc-transition);
+}
+
+.tc-upload-zone.drag-active {
+  border-color: var(--tc-primary);
+  background: var(--tc-mint);
+}
+
+.tc-image-frame {
+  border: 1px solid var(--tc-border);
+  border-radius: var(--tc-radius);
+  overflow: hidden;
+  background: #fff;
+  box-shadow: var(--tc-shadow);
+}
+
+/* --------------------------------------------------------------------------
+   Breakdown list
+   -------------------------------------------------------------------------- */
+.tc-breakdown-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid #F2F5F3;
+  font-size: 0.92rem;
+}
+
+.tc-breakdown-item:last-child { border-bottom: none; }
+.tc-breakdown-item .tc-metal-name { color: var(--tc-text); }
+.tc-breakdown-item .tc-metal-meta { color: var(--tc-text-secondary); font-size: 0.82rem; }
+.tc-breakdown-item .tc-metal-value { font-weight: 700; color: var(--tc-primary); }
+
+/* --------------------------------------------------------------------------
+   Disclaimer
+   -------------------------------------------------------------------------- */
+.tc-disclaimer {
+  border-top: 1px solid var(--tc-border);
+  margin-top: 2.2rem;
+  padding-top: 1rem;
+  color: var(--tc-text-secondary);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+/* --------------------------------------------------------------------------
+   Streamlit widget overrides
+   -------------------------------------------------------------------------- */
+.stFileUploader > section {
+  border: 2px dashed var(--tc-border) !important;
+  border-radius: var(--tc-radius) !important;
+  background: var(--tc-card) !important;
+  padding: 2rem 1rem !important;
+  text-align: center;
+}
+
+.stFileUploader > section:hover {
+  border-color: var(--tc-accent) !important;
+}
+
+.stFileUploader button[kind="secondary"] {
+  background: var(--tc-primary) !important;
+  border: none !important;
+  color: #fff !important;
+  border-radius: 8px !important;
+  font-weight: 600 !important;
+}
+
+.stFileUploader button[kind="secondary"]:hover {
+  background: var(--tc-primary-dark) !important;
+}
+
+.stButton > button {
+  background: var(--tc-primary) !important;
+  border: none !important;
+  color: #fff !important;
+  border-radius: 8px !important;
+  font-weight: 600 !important;
+  padding: 0.55rem 1.1rem !important;
+}
+
+.stButton > button:hover {
+  background: var(--tc-primary-dark) !important;
+}
+
+.stMetric {
+  background: var(--tc-card) !important;
+  border: 1px solid var(--tc-border) !important;
+  border-radius: var(--tc-radius) !important;
+  padding: 1rem !important;
+  box-shadow: var(--tc-shadow) !important;
+}
+
+.stMetric > div {
+  text-align: center;
+}
+
+.stMetric [data-testid="stMetricLabel"] {
+  font-size: 0.78rem !important;
+  color: var(--tc-text-secondary) !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.6px !important;
+  font-weight: 700 !important;
+}
+
+.stMetric [data-testid="stMetricValue"] {
+  font-size: 1.45rem !important;
+  font-weight: 800 !important;
+  color: var(--tc-primary) !important;
+}
+
+.stAlert, .stInfo, .stWarning, .stError {
+  border-radius: var(--tc-radius) !important;
+  border: 1px solid var(--tc-border) !important;
+  background: var(--tc-card) !important;
+}
+
+.stImage { border-radius: var(--tc-radius); overflow: hidden; }
+
+/* --------------------------------------------------------------------------
+   Expanders & tables
+   -------------------------------------------------------------------------- */
+.streamlit-expanderHeader {
+  font-weight: 600;
+  color: var(--tc-text);
+  font-size: 0.95rem;
+}
+
+.dataframe { border-radius: 8px !important; overflow: hidden; border: 1px solid var(--tc-border) !important; }
+
+/* --------------------------------------------------------------------------
+   Responsive
+   -------------------------------------------------------------------------- */
+@media (max-width: 900px) {
+  .block-container { max-width: 100% !important; padding-left: 0.75rem !important; padding-right: 0.75rem !important; }
+  .tc-intro { padding: 1.75rem 1.25rem; }
+  .tc-intro h2 { font-size: 1.5rem; }
+}
+
+@media (max-width: 640px) {
+  .tc-brand-text { font-size: 1.4rem; }
+  .tc-intro h2 { font-size: 1.35rem; }
+  .tc-metric .tc-metric-value { font-size: 1.25rem; }
+  .tc-recommendation h2 { font-size: 1.35rem; }
+  .tc-upload-zone { padding: 1.75rem 1rem; }
+  .block-container { padding-left: 0.5rem !important; padding-right: 0.5rem !important; }
+}
+
+@media (max-width: 480px) {
+  .tc-brand-text { font-size: 1.25rem; }
+  .tc-intro h2 { font-size: 1.2rem; }
+}

@@ -26,6 +26,9 @@ COMPONENT_CLASSES = [
     "Switch/Button", "Other", "Marker",
 ]
 
+MAX_FILE_SIZE_MB = 10
+MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024
+
 
 def clean_text(s):
     return re.sub(r"[^A-Z0-9]", "", s.upper())
@@ -176,17 +179,42 @@ def compute_valuation(record, assumptions, weight_kg=None):
     metals = assumptions["metals"]
     breakdown = []
     material_value = 0.0
+
+    # Gold assumptions (editable via UI, stored in session state)
+    gold_ppm = st.session_state.get("gold_ppm", assumptions.get("gold_ppm", 40))
+    gold_price_per_g = st.session_state.get("gold_price_per_g", assumptions.get("gold_price_per_g", 66.00))
+    gold_recovery_rate = st.session_state.get("gold_recovery_rate", assumptions.get("gold_recovery_rate", 0.85))
+
     for metal in metals:
-        qty_kg = metal["fraction_of_weight"] * weight
-        value = qty_kg * metal["price_usd_per_kg"]
-        material_value += value
-        breakdown.append({
-            "metal": metal["metal"],
-            "qty_kg": qty_kg,
-            "price_per_kg": metal["price_usd_per_kg"],
-            "value": value,
-            "note": metal.get("note", ""),
-        })
+        if metal["metal"].startswith("Gold"):
+            # ppm = mg/kg.  gold_mg = weight_kg * ppm; gold_g = gold_mg / 1000
+            gold_mass_g = weight * gold_ppm / 1000.0
+            gold_value = gold_mass_g * gold_price_per_g * gold_recovery_rate
+            # Range: low at 70% recovery, high at 95% recovery
+            gold_low = gold_mass_g * gold_price_per_g * 0.70
+            gold_high = gold_mass_g * gold_price_per_g * 0.95
+            material_value += gold_value
+            breakdown.append({
+                "metal": metal["metal"],
+                "qty_kg": gold_mass_g / 1000.0,
+                "price_per_kg": gold_price_per_g * 1000.0,
+                "value": gold_value,
+                "note": metal.get("note", ""),
+                "_gold_low": gold_low,
+                "_gold_high": gold_high,
+                "_gold_mass_g": gold_mass_g,
+            })
+        else:
+            qty_kg = metal["fraction_of_weight"] * weight
+            value = qty_kg * metal["price_per_kg"] if "price_per_kg" in metal else qty_kg * metal["price_usd_per_kg"]
+            material_value += value
+            breakdown.append({
+                "metal": metal["metal"],
+                "qty_kg": qty_kg,
+                "price_per_kg": metal.get("price_per_kg", metal.get("price_usd_per_kg")),
+                "value": value,
+                "note": metal.get("note", ""),
+            })
 
     processing_cost = weight * assumptions["processing_cost_usd_per_kg"]
     reuse_value = 0.0
@@ -256,39 +284,51 @@ def recommendation(record, match, valuation):
     return verdict, summary, lines
 
 
-def metal_chart(breakdown):
+def metal_chart(breakdown, exclude_gold=False):
     labels = [b["metal"] for b in breakdown if b["value"] > 0]
     values = [b["value"] for b in breakdown if b["value"] > 0]
+
+    if exclude_gold:
+        filtered = [(l, v) for l, v in zip(labels, values) if "Gold" not in l]
+        if not filtered:
+            return None
+        labels, values = zip(*filtered)
+
     if not values:
         return None
+
     total = sum(values)
+    # Categorical palette with clearly distinct hues
+    palette = ["#D4A017", "#B87333", "#9CA3AF", "#3B82F6", "#475569", "#10B981", "#1B7F5C"]
+    colors = [palette[i % len(palette)] for i in range(len(labels))]
+
     fig = go.Figure(data=[go.Pie(
         labels=labels,
         values=values,
         hole=0.45,
-        textposition="outside",
+        textposition="inside",
         textinfo="label+percent",
-        textfont=dict(size=12, color="#1A2530"),
-        marker=dict(
-            colors=["#1B7F5C", "#38A77A", "#5CB89A", "#8CCFBD", "#BFE6D6", "#E8F4EE"],
-            line=dict(color="#FFFFFF", width=2)
-        ),
-        pull=[0.02] * len(values)
+        textfont=dict(size=11, color="#FFFFFF"),
+        marker=dict(colors=colors, line=dict(color="#FFFFFF", width=2)),
+        hovertemplate="<b>%{label}</b><br>Value: %{value:.2f}<br>Share: %{percent}<extra></extra>",
+        showlegend=False,
     )])
+
     fig.add_annotation(
         text=f"<b>${total:.2f}</b><br>Total",
         x=0.5, y=0.5,
-        font=dict(size=15, color="#1A2530", family="Inter, sans-serif"),
+        font=dict(size=14, color="#1A2530", family="Inter, sans-serif"),
         showarrow=False
     )
+
     fig.update_layout(
         template="plotly_white",
-        paper_bgcolor="#FFFFFF",
-        plot_bgcolor="#FFFFFF",
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
         font=dict(family="Inter, sans-serif", color="#1A2530", size=12),
-        margin=dict(t=30, b=30, l=30, r=30),
+        margin=dict(t=20, b=20, l=20, r=150),
         showlegend=True,
-        height=400,
+        height=300,
         autosize=True,
         legend=dict(
             font=dict(size=11, color="#1A2530"),
@@ -302,9 +342,6 @@ def metal_chart(breakdown):
             borderwidth=1
         )
     )
-    fig.update_traces(textposition="outside", textinfo="label+percent",
-                      textfont=dict(size=12, color="#1A2530"),
-                      marker=dict(line=dict(color="#FFFFFF", width=2)))
     return fig
 
 
@@ -384,26 +421,9 @@ def build_pdf_report(analysis, currency, rate):
         return text.encode("utf-8"), "text/plain"
 
 
-def main():
-    st.set_page_config(page_title="TraceCircle", page_icon="\u267b", layout="wide", initial_sidebar_state="expanded")
-    inject_css()
+# ---------- Page renderers ----------
 
-    parts = load_parts()
-    board_db = load_board_db()
-    assumptions = load_assumptions()
-    weights_available = check_component_weights()
-
-    # ---------- Session state ----------
-    if "uploaded" not in st.session_state:
-        st.session_state.uploaded = None
-    if "last_file_key" not in st.session_state:
-        st.session_state.last_file_key = None
-    if "currency" not in st.session_state:
-        st.session_state.currency = "USD"
-    if "conversion_rate" not in st.session_state:
-        st.session_state.conversion_rate = 83.0
-
-    # ---------- Sidebar ----------
+def render_sidebar(assumptions, weights_available):
     with st.sidebar:
         st.markdown(
             """
@@ -412,22 +432,29 @@ def main():
                     display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;">TC</div>
                 <div>
                     <div style="font-size:16px;font-weight:800;letter-spacing:-0.5px;">TraceCircle</div>
-                    <div style="font-size:11px;color:#9FB3C8;letter-spacing:1px;">Scan \u2022 Analyze \u2022 Recover</div>
+                    <div style="font-size:11px;color:#E8EEF5;letter-spacing:1px;">Turn e-waste into recovered value</div>
+                    <div style="font-size:10px;color:#9FB0C3;letter-spacing:0.5px;">Scan \u2022 Analyze \u2022 Recover</div>
                 </div>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
+        nav_items = ["Home", "How It Works", "Impact", "About", "Contact"]
+        current = st.session_state.page
+        idx = nav_items.index(current) if current in nav_items else 0
+
         nav = st.radio(
             "Navigation",
-            ["Home", "How It Works", "Impact", "About", "Contact"],
+            nav_items,
+            index=idx,
             label_visibility="collapsed",
         )
+        st.session_state.page = nav
 
         st.markdown('<hr class="tc-sidebar-divider">', unsafe_allow_html=True)
 
-        st.markdown('<div style="font-size:11px;font-weight:700;letter-spacing:0.8px;color:#9FB3C8;text-transform:uppercase;margin-bottom:8px;">Settings</div>', unsafe_allow_html=True)
+        st.markdown('<span class="tc-sidebar-heading">Settings</span>', unsafe_allow_html=True)
         weight = st.number_input(
             "Assumed board weight (kg)",
             min_value=0.05,
@@ -437,20 +464,17 @@ def main():
             format="%.2f",
             label_visibility="collapsed",
         )
+        st.session_state.board_weight = weight
 
-        st.markdown('<div style="font-size:11px;font-weight:700;letter-spacing:0.8px;color:#9FB3C8;text-transform:uppercase;margin-top:1rem;margin-bottom:8px;">Component model</div>', unsafe_allow_html=True)
+        st.markdown('<span class="tc-sidebar-heading">Component model</span>', unsafe_allow_html=True)
         if weights_available:
             st.markdown(
-                '<span style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;background:#E8F4EE;border:1px solid #BFE0CC;border-radius:6px;color:#156547;font-size:12px;font-weight:700;">'
-                '<span style="width:6px;height:6px;background:#1B7F5C;border-radius:50%;display:inline-block;"></span> Weights loaded'
-                '</span>',
+                '<span class="tc-chip-available"><span class="tc-chip-dot" style="background:var(--tc-primary);"></span> Weights loaded</span>',
                 unsafe_allow_html=True,
             )
         else:
             st.markdown(
-                '<span style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;background:#FBF3E2;border:1px solid #F0DDB0;border-radius:6px;color:#7A5A14;font-size:12px;font-weight:700;">'
-                '<span style="width:6px;height:6px;background:#B7791F;border-radius:50%;display:inline-block;"></span> Detection unavailable'
-                '</span>',
+                '<span class="tc-chip-unavailable"><span class="tc-chip-dot" style="background:var(--tc-amber-text);"></span> Detection unavailable</span>',
                 unsafe_allow_html=True,
             )
         with st.expander("Supported classes", expanded=False):
@@ -458,14 +482,16 @@ def main():
 
         st.markdown('<hr class="tc-sidebar-divider">', unsafe_allow_html=True)
         st.caption("TraceCircle \u2022 indicative estimates only")
+    return st.session_state.get("board_weight", assumptions["board_weight_kg"])
 
-    # ---------- Header ----------
+
+def render_header(currency, rate):
     st.markdown(
         """
         <div class="tc-header">
             <div class="tc-header-content">
                 <h1>Smart Recovery for a Sustainable Future</h1>
-                <p>AI-assisted analysis for responsible e-waste management</p>
+                <p>Scan a motherboard. Identify it. Decide: reuse, harvest or recycle.</p>
             </div>
             <span class="tc-status-pill"><span class="tc-status-dot"></span> Analysis ready</span>
         </div>
@@ -473,174 +499,141 @@ def main():
         unsafe_allow_html=True,
     )
 
-    # ---------- Section 1: Upload ----------
+    # Currency selector as inline control in header area
+    col_cur1, col_cur2, col_spacer = st.columns([1, 1, 4])
+    with col_cur1:
+        currency = st.selectbox("Currency", ["USD", "INR"], index=0 if currency == "USD" else 1, label_visibility="collapsed")
+    with col_cur2:
+        show_inr = currency == "INR"
+        rate = st.number_input("Rate", min_value=0.01, value=float(rate), step=0.1, format="%.2f",
+                               label_visibility="collapsed", disabled=not show_inr)
+    st.session_state.currency = currency
+    st.session_state.conversion_rate = rate
+    return currency, rate
+
+
+def render_upload_row():
     st.markdown(
         """
-        <div class="tc-section">
-            <div class="tc-section-header">
-                <div class="tc-section-number">1</div>
-                <h2 class="tc-section-title">Upload Motherboard Image</h2>
-            </div>
+        <div class="tc-section-compact">
+            <div class="tc-section-badge">1</div>
+            <h3>Upload Motherboard Image</h3>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    st.markdown('<div class="tc-upload-zone">', unsafe_allow_html=True)
-    st.markdown('<div class="tc-upload-icon">\u21AA</div>', unsafe_allow_html=True)
-    st.markdown('<div class="tc-upload-title">Drag and drop your image here or Browse Files</div>', unsafe_allow_html=True)
-    st.markdown('<div class="tc-upload-note">JPG, JPEG, PNG \u2022 Max 10 MB</div>', unsafe_allow_html=True)
-    uploaded = st.file_uploader("Motherboard photograph", type=["jpg", "jpeg", "png"], label_visibility="collapsed", accept_multiple_files=False)
-    st.markdown('</div>', unsafe_allow_html=True)
+    analysis = st.session_state.get("analysis")
 
-    # Handle new file upload
-    if uploaded is not None:
-        file_key = f"{uploaded.name}_{uploaded.size}"
-        if st.session_state.last_file_key != file_key:
+    if analysis is None:
+        uploaded = st.file_uploader(
+            "Motherboard photograph",
+            type=["jpg", "jpeg", "png"],
+            label_visibility="collapsed",
+            accept_multiple_files=False,
+            key="main_uploader",
+        )
+        if uploaded is not None:
+            if uploaded.size > MAX_FILE_SIZE_BYTES:
+                st.error(f"File too large: {uploaded.size / (1024*1024):.1f} MB. Maximum {MAX_FILE_SIZE_MB} MB.")
+                return None
             file_bytes = np.asarray(bytearray(uploaded.read()), dtype=np.uint8)
             image = cv2.imdecode(file_bytes, cv2.IMREAD_COLOR)
             if image is None:
                 st.error("Could not read the uploaded image. Please upload a valid JPG, JPEG or PNG file.")
-                st.session_state.uploaded = None
-                st.session_state.last_file_key = None
-            else:
-                with st.spinner("Analyzing image\u2026"):
-                    try:
-                        full_results, crop_results = run_ocr(image)
-                    except Exception as exc:
-                        st.error(f"OCR failed: {exc}")
-                        full_results, crop_results = [], []
-                    match = identify_motherboard(full_results + crop_results, parts, board_db)
-                    annotated = draw_boxes(image, full_results)
-                    valuation = compute_valuation(match.get("record"), assumptions, weight)
-                    verdict, summary, lines = recommendation(match.get("record"), match, valuation)
-
-                st.session_state.uploaded = {
-                    "name": uploaded.name,
-                    "size": len(file_bytes),
-                    "image": image,
-                    "annotated": annotated,
-                    "match": match,
-                    "valuation": valuation,
-                    "verdict": verdict,
-                    "summary": summary,
-                    "lines": lines,
-                    "raw_text": match.get("raw_text", ""),
-                }
-                st.session_state.last_file_key = file_key
+                return None
+            return {
+                "name": uploaded.name,
+                "size": len(file_bytes),
+                "image": image,
+                "file_bytes": file_bytes,
+            }
     else:
-        st.session_state.uploaded = None
-        st.session_state.last_file_key = None
-
-    analysis = st.session_state.uploaded
-    currency = st.session_state.currency
-    rate = st.session_state.conversion_rate
-
-    # ---------- Section 2: Analysis Results ----------
-    if analysis is not None:
+        # Collapsed strip showing uploaded file
         st.markdown(
-            """
-            <div class="tc-section">
-                <div class="tc-section-header">
-                    <div class="tc-section-number">2</div>
-                    <h2 class="tc-section-title">Analysis Results</h2>
-                </div>
-            </div>
-            """,
+            f'<div class="tc-upload-strip">'
+            f'<span style="font-weight:700;">{analysis["name"]}</span>'
+            f'<span style="color:var(--tc-text-secondary);">\u2022 {analysis["size"] / 1024:.1f} KB</span>'
+            f'</div>',
             unsafe_allow_html=True,
         )
+        if st.button("Remove", key="remove_upload", type="secondary"):
+            st.session_state.analysis = None
+            st.session_state.upload_pending = None
+            st.rerun()
+    return None
 
-        val = analysis["valuation"]
-        match = analysis["match"]
-        rec = match.get("record")
 
-        # Recommendation banner
-        st.markdown(
-            f"""
-            <div class="tc-rec-banner">
-                <span class="tc-rec-icon">\u2713</span>
-                <div class="tc-rec-content">
-                    <h3>{analysis['verdict']}</h3>
-                    <p>{analysis['summary']}</p>
+def render_results_row(analysis, currency, rate):
+    val = analysis["valuation"]
+    match = analysis["match"]
+    rec = match.get("record")
+
+    # Row B: Recommendation banner (left ~40%) + KPI cards (right)
+    rec_col, kpi_col = st.columns([1.5, 2.5])
+
+    with rec_col:
+        with st.container(border=True):
+            st.markdown(
+                f"""
+                <div class="tc-rec-banner">
+                    <span class="tc-rec-icon">\u2713</span>
+                    <div class="tc-rec-content">
+                        <h3>{analysis['verdict']}</h3>
+                        <p>{analysis['summary']}</p>
+                    </div>
                 </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-        with st.expander("Detailed reasoning", expanded=False):
-            for line in analysis["lines"]:
-                st.write("\u2022 " + line)
+                """,
+                unsafe_allow_html=True,
+            )
+            with st.expander("Detailed reasoning", expanded=False):
+                for line in analysis["lines"]:
+                    st.write("\u2022 " + line)
 
-        # Currency selector
-        st.markdown('<div class="tc-currency-row">', unsafe_allow_html=True)
-        st.markdown('<span style="font-size:12px;font-weight:600;color:var(--tc-text-secondary);">Currency:</span>', unsafe_allow_html=True)
-        col_cur1, col_cur2, col_cur3 = st.columns([1, 1, 2])
-        with col_cur1:
-            currency = st.selectbox("Currency", ["USD", "INR"], index=0 if currency == "USD" else 1, label_visibility="collapsed")
-        with col_cur2:
-            rate = st.number_input("Rate", min_value=0.01, value=float(rate), step=0.1, format="%.2f", label_visibility="collapsed")
-        st.session_state.currency = currency
-        st.session_state.conversion_rate = rate
+    with kpi_col:
+        st.markdown('<div class="tc-kpi-grid">', unsafe_allow_html=True)
+        kpis = [
+            ("Estimated Reuse Value", val["reuse_value"], "indicative"),
+            ("Material Recovery Value", val["material_value"], "indicative"),
+            ("Processing Cost", val["processing_cost"], "per board"),
+            ("Net Indicative Recovery Value", val["net_value"], "reuse + materials - cost"),
+        ]
+        for label, value, sub in kpis:
+            st.markdown(
+                f'<div class="tc-kpi-card">'
+                f'<div class="tc-kpi-label">{label}</div>'
+                f'<div class="tc-kpi-value">{format_currency(value, currency, rate)}</div>'
+                f'<div class="tc-kpi-sub">{sub}</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
         st.markdown('</div>', unsafe_allow_html=True)
+        st.caption(val["reuse_note"])
 
-        # KPI cards
-        m1, m2, m3, m4 = st.columns(4)
-        with m1:
-            st.markdown(
-                f'<div class="tc-kpi-card">'
-                f'<div class="tc-kpi-label">Estimated Reuse Value</div>'
-                f'<div class="tc-kpi-value">{format_currency(val["reuse_value"], currency, rate)}</div>'
-                f'<div class="tc-kpi-sub">indicative</div>'
-                f'</div>',
-                unsafe_allow_html=True,
-            )
-        with m2:
-            st.markdown(
-                f'<div class="tc-kpi-card">'
-                f'<div class="tc-kpi-label">Material Recovery Value</div>'
-                f'<div class="tc-kpi-value">{format_currency(val["material_value"], currency, rate)}</div>'
-                f'<div class="tc-kpi-sub">indicative</div>'
-                f'</div>',
-                unsafe_allow_html=True,
-            )
-        with m3:
-            st.markdown(
-                f'<div class="tc-kpi-card">'
-                f'<div class="tc-kpi-label">Processing Cost</div>'
-                f'<div class="tc-kpi-value">{format_currency(val["processing_cost"], currency, rate)}</div>'
-                f'<div class="tc-kpi-sub">per board</div>'
-                f'</div>',
-                unsafe_allow_html=True,
-            )
-        with m4:
-            st.markdown(
-                f'<div class="tc-kpi-card">'
-                f'<div class="tc-kpi-label">Net Indicative Recovery Value</div>'
-                f'<div class="tc-kpi-value">{format_currency(val["net_value"], currency, rate)}</div>'
-                f'<div class="tc-kpi-sub">reuse + materials - cost</div>'
-                f'</div>',
-                unsafe_allow_html=True,
-            )
 
-        # Two-column row: ID card + Material breakdown
-        id_col, mat_col = st.columns([1, 1.15])
+def render_cards_row(analysis, currency, rate, weights_available):
+    val = analysis["valuation"]
+    match = analysis["match"]
+    rec = match.get("record")
 
-        with id_col:
-            st.markdown('<div class="tc-card">', unsafe_allow_html=True)
-            st.markdown('<div class="tc-card-title">Motherboard Identification</div>', unsafe_allow_html=True)
+    id_col, mat_col, mix_col = st.columns(3)
+
+    # Left: Board Identification
+    with id_col:
+        with st.container(border=True):
+            st.markdown('<div class="tc-section-compact"><div class="tc-section-badge">2a</div><h3>Board Identification</h3></div>', unsafe_allow_html=True)
             if rec:
                 spec_price = parse_price(rec.get("price"))
                 st.markdown(f"<div style='font-size:15px;font-weight:700;margin-bottom:6px;'>{rec.get('name', 'Unknown board')}</div>", unsafe_allow_html=True)
-                st.markdown(f"<div style='font-size:13px;color:var(--tc-text-secondary);margin-bottom:10px;'>{match['status']}</div>", unsafe_allow_html=True)
+                st.markdown(f"<div style='font-size:13px;color:var(--tc-text-secondary);margin-bottom:8px;'>{match['status']}</div>", unsafe_allow_html=True)
                 if match["code"]:
-                    st.markdown(f"<div style='font-size:13px;'><b>Board code:</b> {match['code']}</div>", unsafe_allow_html=True)
-                st.markdown(f"<div style='font-size:13px;'>{badge(match['confidence'])}</div>", unsafe_allow_html=True)
-                st.markdown('<div style="margin-top:14px;"></div>', unsafe_allow_html=True)
-                # Specs grid
+                    st.markdown(f"<div style='font-size:13px;margin-bottom:4px;'><b>Board code:</b> {match['code']}</div>", unsafe_allow_html=True)
+                st.markdown(f"<div style='font-size:13px;margin-bottom:10px;'>{badge(match['confidence'])}</div>", unsafe_allow_html=True)
+                # Specs as compact 2-column key/value table
                 st.markdown(
                     f"""
                     <table class="tc-table">
-                        <tr><td><b>Socket</b></td><td>{rec.get('socket', 'Not available')}</td></tr>
+                        <tr><td style="width:45%;"><b>Socket</b></td><td>{rec.get('socket', 'Not available')}</td></tr>
                         <tr><td><b>Form factor</b></td><td>{rec.get('form_factor', 'Not available')}</td></tr>
                         <tr><td><b>Max memory</b></td><td>{rec.get('max_memory', 'Not available')} GB</td></tr>
                         <tr><td><b>Memory slots</b></td><td>{rec.get('memory_slots', 'Not available')}</td></tr>
@@ -655,41 +648,87 @@ def main():
             if match.get("raw_text"):
                 with st.expander("Detected OCR text", expanded=False):
                     st.write(match["raw_text"])
-            st.markdown('</div>', unsafe_allow_html=True)
 
-        with mat_col:
-            st.markdown('<div class="tc-card">', unsafe_allow_html=True)
-            st.markdown('<div class="tc-card-title">Material Recovery Breakdown</div>', unsafe_allow_html=True)
-            tbl_left, tbl_right = st.columns([1, 1])
-            with tbl_left:
-                st.markdown('<table class="tc-table">', unsafe_allow_html=True)
-                st.markdown('<thead><tr><th>Material</th><th>Indicative value</th></tr></thead><tbody>', unsafe_allow_html=True)
-                for b in val["breakdown"]:
-                    if b["value"] > 0:
-                        st.markdown(
-                            f"<tr><td>{b['metal']}</td><td>{format_currency(b['value'], currency, rate)}</td></tr>",
-                            unsafe_allow_html=True,
-                        )
-                st.markdown("</tbody></table>", unsafe_allow_html=True)
-            with tbl_right:
-                if val["breakdown"]:
-                    total_val = sum(b["value"] for b in val["breakdown"])
-                    st.markdown(f"<div style='font-size:12px;font-weight:600;color:var(--tc-text-secondary);text-align:right;'>Total: {format_currency(total_val, currency, rate)}</div>", unsafe_allow_html=True)
-                for b in val["breakdown"]:
-                    if b["value"] > 0:
-                        st.markdown(f"<div style='font-size:12px;color:var(--tc-text-secondary);margin-bottom:2px;'>{b['note']}</div>", unsafe_allow_html=True)
-            st.markdown('</div>', unsafe_allow_html=True)
+    # Middle: Material Recovery table
+    with mat_col:
+        with st.container(border=True):
+            st.markdown('<div class="tc-section-compact"><div class="tc-section-badge">2b</div><h3>Material Recovery</h3></div>', unsafe_allow_html=True)
+            st.markdown('<table class="tc-table">', unsafe_allow_html=True)
+            st.markdown('<thead><tr><th style="width:40%;">Material</th><th style="width:35%;">Indicative value</th><th style="width:25%;">Share %</th></tr></thead><tbody>', unsafe_allow_html=True)
+            total_val = sum(b["value"] for b in val["breakdown"])
+            for b in val["breakdown"]:
+                if b["value"] > 0:
+                    share = b["value"] / total_val * 100 if total_val > 0 else 0
+                    # Gold range note
+                    note = b.get("note", "")
+                    if "_gold_low" in b:
+                        note += f" (range {format_currency(b['_gold_low'], currency, rate)} \u2013 {format_currency(b['_gold_high'], currency, rate)})"
+                    st.markdown(
+                        f"<tr><td>{b['metal']}</td><td>{format_currency(b['value'], currency, rate)}</td><td>{share:.1f}%</td></tr>",
+                        unsafe_allow_html=True,
+                    )
+            st.markdown(
+                f'<tr class="tc-table-row-total"><td><b>Total</b></td><td><b>{format_currency(total_val, currency, rate)}</b></td><td><b>100.0%</b></td></tr>',
+                unsafe_allow_html=True,
+            )
+            st.markdown("</tbody></table>", unsafe_allow_html=True)
 
-            # Donut chart full width below
-            chart = metal_chart(val["breakdown"])
+    # Right: Material Mix donut chart
+    with mix_col:
+        with st.container(border=True):
+            st.markdown('<div class="tc-section-compact"><div class="tc-section-badge">2c</div><h3>Material Mix</h3></div>', unsafe_allow_html=True)
+            exclude_gold = st.checkbox("Show without gold", value=st.session_state.get("exclude_gold", False), key="exclude_gold_cb")
+            st.session_state.exclude_gold = exclude_gold
+            chart = metal_chart(val["breakdown"], exclude_gold=exclude_gold)
             if chart:
-                st.markdown('<div class="tc-donut-container">', unsafe_allow_html=True)
+                st.markdown('<div class="tc-donut-wrap">', unsafe_allow_html=True)
                 st.plotly_chart(chart, use_container_width=True)
                 st.markdown('</div>', unsafe_allow_html=True)
+            # Dominance caption
+            total_val = sum(b["value"] for b in val["breakdown"])
+            if total_val > 0:
+                for b in val["breakdown"]:
+                    if b["value"] > 0 and b["value"] / total_val > 0.80:
+                        st.caption("Value is dominated by gold; estimate has high uncertainty.")
+                        break
 
-        # Component analysis
-        st.markdown('<div class="tc-card">', unsafe_allow_html=True)
-        st.markdown('<div class="tc-card-title">Component Analysis</div>', unsafe_allow_html=True)
+
+def render_visual_evidence(analysis):
+    st.markdown(
+        """
+        <div class="tc-section-compact">
+            <div class="tc-section-badge">3</div>
+            <h3>Visual Evidence</h3>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    img_col1, img_col2 = st.columns(2)
+    with img_col1:
+        with st.container(border=True):
+            st.markdown('<div style="font-size:13px;font-weight:700;color:var(--tc-text);margin-bottom:8px;">Original Image</div>', unsafe_allow_html=True)
+            st.image(cv2.cvtColor(analysis["image"], cv2.COLOR_BGR2RGB), use_container_width=True)
+            st.markdown('<div class="tc-image-caption">Uploaded motherboard photograph</div>', unsafe_allow_html=True)
+    with img_col2:
+        with st.container(border=True):
+            st.markdown('<div style="font-size:13px;font-weight:700;color:var(--tc-text);margin-bottom:8px;">OCR Text Regions</div>', unsafe_allow_html=True)
+            st.image(cv2.cvtColor(analysis["annotated"], cv2.COLOR_BGR2RGB), use_container_width=True)
+            st.markdown('<div class="tc-image-caption">Detected text regions with bounding boxes</div>', unsafe_allow_html=True)
+
+
+def render_component_row(analysis, weights_available):
+    st.markdown(
+        """
+        <div class="tc-section-compact">
+            <div class="tc-section-badge">4</div>
+            <h3>Component Analysis &amp; Actions</h3>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # Component analysis strip (single line)
+    with st.container(border=True):
         if not weights_available:
             st.markdown(
                 '<div class="tc-notice-amber">'
@@ -702,57 +741,27 @@ def main():
                 st.caption(", ".join(COMPONENT_CLASSES))
         else:
             st.info("Trained component-detection weights are available. Automatic detection can be enabled by wiring the model into this section.")
-        st.markdown('</div>', unsafe_allow_html=True)
 
-        # Action buttons
-        btn_col1, btn_col2, btn_col3 = st.columns([1, 1, 2])
-        with btn_col1:
-            pdf_bytes, mime = build_pdf_report(analysis, currency, rate)
-            ext = ".pdf" if mime == "application/pdf" else ".txt"
-            st.download_button(
-                label="\u21BB Export report (PDF)",
-                data=pdf_bytes,
-                file_name=f"tracecircle_report{ext}",
-                mime=mime,
-                use_container_width=True,
-            )
-        with btn_col2:
-            if st.button("\u21BA Analyze another board", use_container_width=True):
-                st.session_state.uploaded = None
-                st.session_state.last_file_key = None
-                st.rerun()
-        st.markdown('</div>', unsafe_allow_html=True)
-
-    # ---------- Section 3: Visual Evidence ----------
-    if analysis is not None:
-        st.markdown(
-            """
-            <div class="tc-section">
-                <div class="tc-section-header">
-                    <div class="tc-section-number">3</div>
-                    <h2 class="tc-section-title">Visual Evidence</h2>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
+    # Action buttons right-aligned
+    btn_col1, btn_col2, btn_spacer = st.columns([1, 1, 3])
+    with btn_col1:
+        pdf_bytes, mime = build_pdf_report(analysis, st.session_state.currency, st.session_state.conversion_rate)
+        ext = ".pdf" if mime == "application/pdf" else ".txt"
+        st.download_button(
+            label="Export report (PDF)",
+            data=pdf_bytes,
+            file_name=f"tracecircle_report{ext}",
+            mime=mime,
+            use_container_width=True,
         )
-        img_col1, img_col2 = st.columns(2)
-        with img_col1:
-            st.markdown('<div class="tc-image-card">', unsafe_allow_html=True)
-            st.markdown('<div class="tc-image-card-header">Original Image</div>', unsafe_allow_html=True)
-            st.markdown('<div class="tc-image-card-content">', unsafe_allow_html=True)
-            st.image(cv2.cvtColor(analysis["image"], cv2.COLOR_BGR2RGB), use_container_width=True)
-            st.markdown('</div>', unsafe_allow_html=True)
-            st.markdown('</div>', unsafe_allow_html=True)
-        with img_col2:
-            st.markdown('<div class="tc-image-card">', unsafe_allow_html=True)
-            st.markdown('<div class="tc-image-card-header">OCR Text Regions</div>', unsafe_allow_html=True)
-            st.markdown('<div class="tc-image-card-content">', unsafe_allow_html=True)
-            st.image(cv2.cvtColor(analysis["annotated"], cv2.COLOR_BGR2RGB), use_container_width=True)
-            st.markdown('</div>', unsafe_allow_html=True)
-            st.markdown('</div>', unsafe_allow_html=True)
+    with btn_col2:
+        if st.button("Analyze another board", use_container_width=True, type="secondary"):
+            st.session_state.analysis = None
+            st.session_state.upload_pending = None
+            st.rerun()
 
-    # ---------- Footer ----------
+
+def render_footer():
     st.markdown(
         """
         <div class="tc-footer">
@@ -763,6 +772,264 @@ def main():
         """,
         unsafe_allow_html=True,
     )
+
+
+# ---------- Other pages ----------
+
+def render_how_it_works():
+    st.markdown(
+        """
+        <div class="tc-section-compact">
+            <div class="tc-section-badge"></div>
+            <h3>How It Works</h3>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    steps = [
+        ("Upload", "Upload a JPG, JPEG or PNG photograph of a motherboard (max 10 MB)."),
+        ("OCR and board identification", "EasyOCR reads printed codes from the image. Detected codes are matched against the motherboard parts database using exact code matching and fuzzy name matching."),
+        ("Value estimation", "Reuse value is estimated as a share of the board's market price. Material recovery value uses indicative scrap composition (copper, aluminum, steel, gold, silver) and prevailing metal prices. Processing costs are subtracted to give a net indicative recovery value."),
+        ("Recommendation", "Based on the board's market value and estimated recovery potential, the platform suggests reuse, component harvesting, or material recovery."),
+    ]
+    for i, (title, desc) in enumerate(steps, 1):
+        with st.container(border=True):
+            st.markdown(f"<div style='font-size:13px;font-weight:700;color:var(--tc-text);margin-bottom:4px;'>{i}. {title}</div>", unsafe_allow_html=True)
+            st.markdown(f"<div style='font-size:13px;color:var(--tc-text-secondary);'>{desc}</div>", unsafe_allow_html=True)
+
+    st.markdown('<div style="margin-top:16px;"></div>', unsafe_allow_html=True)
+    with st.container(border=True):
+        st.markdown("<div style='font-size:13px;font-weight:700;color:var(--tc-text);margin-bottom:8px;'>Data sources and assumptions</div>", unsafe_allow_html=True)
+        st.markdown(
+            "<div style='font-size:13px;color:var(--tc-text-secondary);'>"
+            "Motherboard specifications and market prices come from <code>motherboard_parts.csv</code> "
+            "and <code>motherboard_database.csv</code>. Material recovery assumptions (metal fractions, "
+            "prices, processing cost) come from <code>recovery_assumptions.json</code>. "
+            "Component classes come from <code>datasets/pcb_components/data.yaml</code>."
+            "</div>",
+            unsafe_allow_html=True,
+        )
+
+
+def render_impact():
+    st.markdown(
+        """
+        <div class="tc-section-compact">
+            <div class="tc-section-badge"></div>
+            <h3>Impact</h3>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        "<div style='font-size:13px;color:var(--tc-text-secondary);margin-bottom:16px;'>"
+        "Motherboards contain recoverable materials including copper, aluminum, steel, and trace precious metals. "
+        "Identifying a board's model and estimating its recovery value helps decide whether to reuse, harvest "
+        "components, or recycle for material value &mdash; reducing e-waste and recovering resources."
+        "</div>",
+        unsafe_allow_html=True,
+    )
+
+    # Estimate section computed only from real inputs
+    analysis = st.session_state.get("analysis")
+    if analysis is not None:
+        val = analysis["valuation"]
+        currency = st.session_state.currency
+        rate = st.session_state.conversion_rate
+        with st.container(border=True):
+            st.markdown("<div style='font-size:13px;font-weight:700;color:var(--tc-text);margin-bottom:8px;'>Indicative recovery estimate (from your uploaded board)</div>", unsafe_allow_html=True)
+            st.markdown(
+                f"<div style='font-size:13px;color:var(--tc-text-secondary);margin-bottom:8px;'>"
+                f"Board: {analysis['match'].get('record', {}).get('name', 'Unknown')}<br>"
+                f"Net indicative recovery value: <b>{format_currency(val['net_value'], currency, rate)}</b>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+            st.caption("All values are indicative estimates based on typical scrap composition and prevailing metal prices. No invention of statistics.")
+    else:
+        with st.container(border=True):
+            st.markdown("<div style='font-size:13px;font-weight:700;color:var(--tc-text);margin-bottom:8px;'>Indicative recovery estimate</div>", unsafe_allow_html=True)
+            st.info("Upload and analyze a motherboard on the Home page to see an indicative recovery estimate here.")
+
+
+def render_about():
+    st.markdown(
+        """
+        <div class="tc-section-compact">
+            <div class="tc-section-badge"></div>
+            <h3>About</h3>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        "<div style='font-size:13px;color:var(--tc-text-secondary);margin-bottom:12px;'>"
+        "TraceCircle is an AI-assisted electronic waste analysis and economic recovery platform. "
+        "It analyzes motherboard photographs to identify the model, estimate reuse and material "
+        "recovery value, and recommend whether to reuse, harvest components, or recycle."
+        "</div>",
+        unsafe_allow_html=True,
+    )
+    with st.container(border=True):
+        st.markdown("<div style='font-size:13px;font-weight:700;color:var(--tc-text);margin-bottom:8px;'>Scope</div>", unsafe_allow_html=True)
+        st.markdown(
+            "<div style='font-size:13px;color:var(--tc-text-secondary);'>"
+            "Supports JPG, JPEG, PNG motherboard images. OCR-based identification using EasyOCR. "
+            "Database matching against ~5,000 motherboard records. Material recovery estimates "
+            "based on indicative scrap composition assumptions."
+            "</div>",
+            unsafe_allow_html=True,
+        )
+    with st.container(border=True):
+        st.markdown("<div style='font-size:13px;font-weight:700;color:var(--tc-text);margin-bottom:8px;'>Limitations</div>", unsafe_allow_html=True)
+        st.markdown(
+            "<div style='font-size:13px;color:var(--tc-text-secondary);'>"
+            "\u2022 All recovery values are indicative estimates, not valuation quotes.<br>"
+            "\u2022 Component detection requires trained weights that are not present in this project.<br>"
+            "\u2022 OCR identification depends on visible printed codes in the image.<br>"
+            "\u2022 Metal composition assumptions are typical values, not measured data.<br>"
+            "\u2022 Runs on CPU; EasyOCR model downloads on first use."
+            "</div>",
+            unsafe_allow_html=True,
+        )
+
+
+def render_contact():
+    st.markdown(
+        """
+        <div class="tc-section-compact">
+            <div class="tc-section-badge"></div>
+            <h3>Contact</h3>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    with st.container(border=True):
+        st.markdown("<div style='font-size:13px;font-weight:700;color:var(--tc-text);margin-bottom:8px;'>Get in touch</div>", unsafe_allow_html=True)
+        st.markdown(
+            "<div style='font-size:13px;color:var(--tc-text-secondary);margin-bottom:12px;'>"
+            "TraceCircle &mdash; Intelligent E-Waste Analysis &amp; Recovery<br>"
+            "Email: tracecircle@example.com<br>"
+            "GitHub: github.com/tracecircle"
+            "</div>",
+            unsafe_allow_html=True,
+        )
+
+
+def main():
+    st.set_page_config(page_title="TraceCircle", page_icon="\u267b", layout="wide", initial_sidebar_state="expanded")
+    inject_css()
+
+    parts = load_parts()
+    board_db = load_board_db()
+    assumptions = load_assumptions()
+    weights_available = check_component_weights()
+
+    # ---------- Session state ----------
+    if "page" not in st.session_state:
+        st.session_state.page = "Home"
+    if "analysis" not in st.session_state:
+        st.session_state.analysis = None
+    if "currency" not in st.session_state:
+        st.session_state.currency = "USD"
+    if "conversion_rate" not in st.session_state:
+        st.session_state.conversion_rate = 83.0
+    if "board_weight" not in st.session_state:
+        st.session_state.board_weight = float(assumptions["board_weight_kg"])
+    if "gold_ppm" not in st.session_state:
+        st.session_state.gold_ppm = float(assumptions.get("gold_ppm", 40))
+    if "gold_price_per_g" not in st.session_state:
+        st.session_state.gold_price_per_g = float(assumptions.get("gold_price_per_g", 66.00))
+    if "gold_recovery_rate" not in st.session_state:
+        st.session_state.gold_recovery_rate = float(assumptions.get("gold_recovery_rate", 0.85))
+    if "exclude_gold" not in st.session_state:
+        st.session_state.exclude_gold = False
+
+    # ---------- Sidebar ----------
+    weight = render_sidebar(assumptions, weights_available)
+
+    # ---------- Route ----------
+    page = st.session_state.page
+
+    if page == "Home":
+        currency = st.session_state.currency
+        rate = st.session_state.conversion_rate
+
+        # Header
+        render_header(currency, rate)
+
+        # Row A: Upload strip
+        upload_result = render_upload_row()
+
+        # Handle new upload → run analysis
+        if upload_result is not None and st.session_state.analysis is None:
+            image = upload_result["image"]
+            with st.spinner("Analyzing image\u2026"):
+                try:
+                    full_results, crop_results = run_ocr(image)
+                except Exception as exc:
+                    st.error(f"OCR failed: {exc}")
+                    full_results, crop_results = [], []
+                match = identify_motherboard(full_results + crop_results, parts, board_db)
+                annotated = draw_boxes(image, full_results)
+                valuation = compute_valuation(match.get("record"), assumptions, weight)
+                verdict, summary, lines = recommendation(match.get("record"), match, valuation)
+
+            st.session_state.analysis = {
+                "name": upload_result["name"],
+                "size": upload_result["size"],
+                "image": image,
+                "annotated": annotated,
+                "match": match,
+                "valuation": valuation,
+                "verdict": verdict,
+                "summary": summary,
+                "lines": lines,
+                "raw_text": match.get("raw_text", ""),
+            }
+            st.rerun()
+
+        analysis = st.session_state.get("analysis")
+
+        # Rows B-E (only when analysis exists)
+        if analysis is not None:
+            # Row B
+            render_results_row(analysis, currency, rate)
+
+            # Row C
+            render_cards_row(analysis, currency, rate, weights_available)
+
+            # Assumptions expander (gold)
+            with st.expander("Assumptions (gold recovery)", expanded=False):
+                col_a, col_b, col_c = st.columns(3)
+                with col_a:
+                    st.session_state.gold_ppm = st.number_input(
+                        "Gold ppm (mg/kg)", min_value=0.0, value=float(st.session_state.gold_ppm), step=1.0, format="%.1f")
+                with col_b:
+                    st.session_state.gold_price_per_g = st.number_input(
+                        "Gold price (USD/g)", min_value=0.01, value=float(st.session_state.gold_price_per_g), step=0.01, format="%.2f")
+                with col_c:
+                    st.session_state.gold_recovery_rate = st.number_input(
+                        "Gold recovery rate", min_value=0.0, max_value=1.0, value=float(st.session_state.gold_recovery_rate), step=0.05, format="%.2f")
+                st.caption("Gold value = weight (kg) x ppm / 1000 x price per gram x recovery rate. Range shown at 70-95% recovery.")
+
+            # Row D
+            render_visual_evidence(analysis)
+
+            # Row E
+            render_component_row(analysis, weights_available)
+
+            # Footer
+            render_footer()
+
+    elif page == "How It Works":
+        render_how_it_works()
+    elif page == "Impact":
+        render_impact()
+    elif page == "About":
+        render_about()
+    elif page == "Contact":
+        render_contact()
 
 
 if __name__ == "__main__":

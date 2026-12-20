@@ -14,3 +14,4 @@ Pillow==13.0.0
 
 # Charts
 plotly==7.2.0
+reportlab

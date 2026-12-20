@@ -409,7 +409,7 @@ def build_pdf_report(analysis, currency, rate):
         text = (
             "TraceCircle - Recovery Report\n"
             "==============================\n"
-            f"Board: {analysis['match'].get('record', {}).get('name', 'Unknown')}\n"
+            f"Board: {(analysis['match'].get('record') or {}).get('name', 'Unknown')}\n"
             f"Match status: {analysis['match']['status']}\n"
             f"Recommendation: {analysis['verdict']}\n"
             f"Reuse value: {format_currency(analysis['valuation']['reuse_value'], currency, rate)}\n"
@@ -840,7 +840,7 @@ def render_impact():
             st.markdown("<div style='font-size:13px;font-weight:700;color:var(--tc-text);margin-bottom:8px;'>Indicative recovery estimate (from your uploaded board)</div>", unsafe_allow_html=True)
             st.markdown(
                 f"<div style='font-size:13px;color:var(--tc-text-secondary);margin-bottom:8px;'>"
-                f"Board: {analysis['match'].get('record', {}).get('name', 'Unknown')}<br>"
+                f"Board: {(analysis['match'].get('record') or {}).get('name', 'Unknown')}<br>"
                 f"Net indicative recovery value: <b>{format_currency(val['net_value'], currency, rate)}</b>"
                 f"</div>",
                 unsafe_allow_html=True,
